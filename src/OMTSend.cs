@@ -94,7 +94,6 @@ namespace libomtnet
             this.discovery = OMTDiscovery.GetInstance();
             this.quality = quality;
             this.suggestedQuality = quality;
-            this.listener = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
 
             OMTSettings settings = OMTSettings.GetInstance();
             int startPort = settings.GetInteger("NetworkPortStart", OMTConstants.NETWORK_PORT_START);
@@ -104,6 +103,12 @@ namespace libomtnet
             {
                 try
                 {
+                    if (this.listener != null)
+                    {
+                        this.listener.Dispose();
+                        this.listener = null;
+                    }
+                    this.listener = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
                     this.listener.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, false);
                     this.listener.Bind(new IPEndPoint(IPAddress.IPv6Any, i));
                     this.listener.Listen(5);
@@ -111,7 +116,8 @@ namespace libomtnet
                 }
                 catch (SocketException se)
                 {
-                    if (se.SocketErrorCode != SocketError.AddressAlreadyInUse | i == OMTConstants.NETWORK_PORT_END)
+                    //InvalidArgument (22) may occur on Linux on in use port
+                    if ((se.SocketErrorCode != SocketError.AddressAlreadyInUse & se.SocketErrorCode != SocketError.InvalidArgument) | i == OMTConstants.NETWORK_PORT_END)
                     {
                         throw se;
                     }

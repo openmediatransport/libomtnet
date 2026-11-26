@@ -60,19 +60,25 @@ namespace libomtnet.linux
         }
 
         [DllImport(DLL_PATH_COMMON)]
-        public static extern IntPtr avahi_simple_poll_new();
+        public static extern IntPtr avahi_threaded_poll_new();
 
         [DllImport(DLL_PATH_COMMON)]
-        public static extern void avahi_simple_poll_free(IntPtr sp);
+        public static extern void avahi_threaded_poll_free(IntPtr tp);
 
         [DllImport(DLL_PATH_COMMON)]
-        public static extern void avahi_simple_poll_quit(IntPtr sp);
+        public static extern void avahi_threaded_poll_lock (IntPtr tp);
 
         [DllImport(DLL_PATH_COMMON)]
-        public static extern IntPtr avahi_simple_poll_get(IntPtr s);
+        public static extern void avahi_threaded_poll_unlock(IntPtr tp);
 
         [DllImport(DLL_PATH_COMMON)]
-        public static extern int avahi_simple_poll_iterate(IntPtr sp, int sleepTime);
+        public static extern int avahi_threaded_poll_start(IntPtr tp);
+
+        [DllImport(DLL_PATH_COMMON)]
+        public static extern int avahi_threaded_poll_stop(IntPtr tp);
+
+        [DllImport(DLL_PATH_COMMON)]
+        public static extern IntPtr avahi_threaded_poll_get(IntPtr tp);
 
         [DllImport(DLL_PATH_CLIENT)]
         public static extern IntPtr avahi_client_new(IntPtr poll, int flags, IntPtr callback, IntPtr userdata, ref int error);
