@@ -96,6 +96,24 @@ namespace libomtnet.linux
             OMTLogging.Write("BrowserStarted", "OMTDiscoveryAvahi");
         }
 
+        private void ClearEntryGroups()
+        {
+            if (entries != null)
+            {
+                foreach (OMTDiscoveryEntry entry in entries)
+                {
+                    if (entry != null)
+                    {
+                        if (entry is EntryAvahi)
+                        {
+                            EntryAvahi ah = (EntryAvahi)entry;
+                            ah.Group = IntPtr.Zero;
+                        }
+                    }
+                }
+            }
+        }
+
         protected override void DisposeInternal()
         {
             if (threadedPoll != IntPtr.Zero)
@@ -111,6 +129,9 @@ namespace libomtnet.linux
             {
                 AvahiClient.avahi_client_free(client);
                 client = IntPtr.Zero;
+
+                //Groups have now already been freed, so clear them here
+                ClearEntryGroups();
             }
             if (serviceType != IntPtr.Zero) 
             {
@@ -128,16 +149,23 @@ namespace libomtnet.linux
 
         internal override bool DeregisterAddressInternal(OMTAddress address)
         {
-            lock (lockSync)
+            BeginAHLock();
+            try
             {
-                OMTDiscoveryEntry entry = GetEntry(address);
-                if (entry != null)
+                lock (lockSync)
                 {
-                    RemoveEntry(entry.Address, true);
-                    OMTLogging.Write("DeRegisterAddress: " + address.ToString(), "OMTDiscoveryAvahi");
-                    return true;
+                    OMTDiscoveryEntry entry = GetEntry(address);
+                    if (entry != null)
+                    {
+                        RemoveEntry(entry.Address, true);
+                        OMTLogging.Write("DeRegisterAddress: " + address.ToString(), "OMTDiscoveryAvahi");
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
+            } finally
+            {
+                EndAHLock();
             }
         }
 
@@ -157,15 +185,15 @@ namespace libomtnet.linux
         }
         internal override bool RegisterAddressInternal(OMTAddress address)
         {
-            lock (lockSync)
+            BeginAHLock(); 
+            try
             {
-                OMTDiscoveryEntry entry = GetEntry(address);
-                if (entry == null)
+                lock (lockSync)
                 {
-                    EntryAvahi ctx = new EntryAvahi(address);
-                    BeginAHLock();
-                    try
+                    OMTDiscoveryEntry entry = GetEntry(address);
+                    if (entry == null)
                     {
+                        EntryAvahi ctx = new EntryAvahi(address);
                         ctx.Group = AvahiClient.avahi_entry_group_new(client, Marshal.GetFunctionPointerForDelegate(entryGroupCallback), IntPtr.Zero);
                         if (ctx.Group == IntPtr.Zero)
                         {
@@ -179,25 +207,26 @@ namespace libomtnet.linux
                         if (hr != 0)
                         {
                             OMTLogging.Write("Could not add entry to avahi group", "OMTDiscoveryAvahi");
+                            ctx.Dispose(); //Frees group
                             return false;
                         }
                         hr = AvahiClient.avahi_entry_group_commit(ctx.Group);
                         if (hr != 0)
                         {
                             OMTLogging.Write("Could not commit new avahi group", "OMTDiscoveryAvahi");
+                            ctx.Dispose(); //Frees group
                             return false;
                         }
+                        OMTLogging.Write("RegisterAddress.Success: " + address.ToString(), "OMTDiscoveryAvahi");
+                        ctx.ChangeStatus(OMTDiscoveryEntryStatus.Registered);
+                        AddEntry(ctx);
+                        return true;
                     }
-                    finally
-                    {
-                        EndAHLock();
-                    }
-                    OMTLogging.Write("RegisterAddress.Success: " + address.ToString(), "OMTDiscoveryAvahi");
-                    ctx.ChangeStatus(OMTDiscoveryEntryStatus.Registered);
-                    AddEntry(ctx);
-                    return true;
                 }
-            }
+            } finally
+            {
+                EndAHLock();
+            }            
             return false;
         }
 
