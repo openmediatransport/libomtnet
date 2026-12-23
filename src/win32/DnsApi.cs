@@ -31,6 +31,15 @@ using System.Diagnostics;
 
 namespace libomtnet.win32
 {
+    /// <summary>
+    /// Ahead-of-time runtimes (Unity IL2CPP, Mono full AOT) find this attribute by name and need it on every static method passed to native code as a callback.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    internal sealed class MonoPInvokeCallbackAttribute : Attribute
+    {
+        public MonoPInvokeCallbackAttribute(Type delegateType) { }
+    }
+
     internal static class DnsApi
     {
         public const uint DNS_QUERY_REQUEST_VERSION1 = 1;
@@ -57,13 +66,12 @@ namespace libomtnet.win32
             public IntPtr reserved;
         }
 
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        //The strings are IntPtr so the struct is blittable: Mono corrupts the heap when it frees LPWStr fields in StructureToPtr/DestroyStructure.
+        [StructLayout(LayoutKind.Sequential)]
         public struct PDNS_SERVICE_INSTANCE
         {
-            [MarshalAs(UnmanagedType.LPWStr)]
-            public string pszInstanceName;
-            [MarshalAs(UnmanagedType.LPWStr)]
-            public string pszHostName;
+            public IntPtr pszInstanceName;
+            public IntPtr pszHostName;
             public IntPtr ip4Address;
             public IntPtr ip6Address;
             public ushort wPort;

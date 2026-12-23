@@ -55,6 +55,9 @@ namespace libomtnet.win32
         private DnsApi.DnsServiceBrowseCallback browseCallback;
         private DnsApi.DnsCancelHandle browseCancel = null;
 
+        //Ahead-of-time runtimes can only marshal static methods as native callbacks. OMTDiscovery is a singleton, so the static callbacks forward to this instance.
+        private static OMTDiscoveryWin32 current;
+
         //private DnsApi.MdnsQueryCallback mdnsQueryCallback;
         //private IntPtr mdnsQueryHandle;
 
@@ -90,8 +93,7 @@ namespace libomtnet.win32
                 base.DisposeInternal();
                 if (RegisterRequest.pServiceInstance != IntPtr.Zero)
                 {
-                    Marshal.DestroyStructure(RegisterRequest.pServiceInstance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
-                    Marshal.FreeHGlobal(RegisterRequest.pServiceInstance);
+                    FreeServiceInstance(RegisterRequest.pServiceInstance);
                     RegisterRequest.pServiceInstance = IntPtr.Zero;
                 }
                 CancelRegister(); //Run this after handle is freed, since it ends up calling OnComplete which in turn would call dispose again
@@ -100,8 +102,9 @@ namespace libomtnet.win32
 
         internal OMTDiscoveryWin32()
         {
-            browseCallback = new DnsApi.DnsServiceBrowseCallback(OnBrowse);
-            registerCallback = new DnsApi.DnsServiceRegisterComplete(OnComplete);
+            current = this;
+            browseCallback = new DnsApi.DnsServiceBrowseCallback(OnBrowseStatic);
+            registerCallback = new DnsApi.DnsServiceRegisterComplete(OnCompleteStatic);
             //mdnsQueryCallback = new DnsApi.MdnsQueryCallback(OnMDNSBrowse);
             BeginDNSBrowse();
             BeginDNSClient();
@@ -220,8 +223,8 @@ namespace libomtnet.win32
             instance.dwPropertyCount = 0;
             instance.ip4Address = IntPtr.Zero;
             instance.ip6Address = IntPtr.Zero;
-            instance.pszInstanceName = name.Replace(".", "") + "._omt._tcp.local"; //dots not supported in instance name on Windows
-            instance.pszHostName = machineName + ".local";
+            instance.pszInstanceName = Marshal.StringToHGlobalUni(name.Replace(".", "") + "._omt._tcp.local"); //dots not supported in instance name on Windows
+            instance.pszHostName = Marshal.StringToHGlobalUni(machineName + ".local");
             instance.wPort = (ushort)port;
             instance.wPriority = 0;
             instance.wWeight = 0;
@@ -234,6 +237,32 @@ namespace libomtnet.win32
             request.pRegisterCompletionCallback = Marshal.GetFunctionPointerForDelegate(registerCallback);
             request.unicastEnabled = false;
             return request;
+        }
+
+        private static void FreeServiceInstance(IntPtr pServiceInstance)
+        {
+            DnsApi.PDNS_SERVICE_INSTANCE instance = (DnsApi.PDNS_SERVICE_INSTANCE)Marshal.PtrToStructure(pServiceInstance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
+            Marshal.FreeHGlobal(instance.pszInstanceName);
+            Marshal.FreeHGlobal(instance.pszHostName);
+            Marshal.FreeHGlobal(pServiceInstance);
+        }
+
+        /// <summary>
+        /// Updates the names and port of our own instance from one returned by the DNS service.
+        /// Its other pointers are not copied, as they become invalid once DnsServiceFreeInstance is called.
+        /// </summary>
+        private static void UpdateServiceInstance(IntPtr pServiceInstance, IntPtr pSource)
+        {
+            DnsApi.PDNS_SERVICE_INSTANCE source = (DnsApi.PDNS_SERVICE_INSTANCE)Marshal.PtrToStructure(pSource, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
+            DnsApi.PDNS_SERVICE_INSTANCE instance = (DnsApi.PDNS_SERVICE_INSTANCE)Marshal.PtrToStructure(pServiceInstance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
+            Marshal.FreeHGlobal(instance.pszInstanceName);
+            Marshal.FreeHGlobal(instance.pszHostName);
+            instance.pszInstanceName = Marshal.StringToHGlobalUni(Marshal.PtrToStringUni(source.pszInstanceName));
+            instance.pszHostName = Marshal.StringToHGlobalUni(Marshal.PtrToStringUni(source.pszHostName));
+            instance.wPort = source.wPort;
+            instance.wPriority = source.wPriority;
+            instance.wWeight = source.wWeight;
+            Marshal.StructureToPtr(instance, pServiceInstance, false);
         }
 
         internal void DeRegisterAddressManual(OMTAddress address)
@@ -357,6 +386,21 @@ namespace libomtnet.win32
             EndDNSClient();
             EndDnsBrowse();
             base.DisposeInternal();
+            if (current == this) current = null;
+        }
+
+        [MonoPInvokeCallback(typeof(DnsApi.DnsServiceRegisterComplete))]
+        private static void OnCompleteStatic(uint status, IntPtr pQueryContext, IntPtr instance)
+        {
+            OMTDiscoveryWin32 discovery = current;
+            if (discovery != null) discovery.OnComplete(status, pQueryContext, instance);
+        }
+
+        [MonoPInvokeCallback(typeof(DnsApi.DnsServiceBrowseCallback))]
+        private static void OnBrowseStatic(uint status, IntPtr pQueryContext, IntPtr pDnsRecord)
+        {
+            OMTDiscoveryWin32 discovery = current;
+            if (discovery != null) discovery.OnBrowse(status, pQueryContext, pDnsRecord);
         }
 
         void OnComplete(uint status, IntPtr pQueryContext, IntPtr instance)
@@ -400,14 +444,10 @@ namespace libomtnet.win32
                                         q.RegisterCancel.Clear();
                                         q.RegisterCancel = null;
                                     } 
-                                    if (instance != IntPtr.Zero)
+                                    if (instance != IntPtr.Zero && q.RegisterRequest.pServiceInstance != IntPtr.Zero)
                                     {
-                                        DnsApi.PDNS_SERVICE_INSTANCE i = (DnsApi.PDNS_SERVICE_INSTANCE)Marshal.PtrToStructure(instance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
-                                        if (q.RegisterRequest.pServiceInstance != IntPtr.Zero)
-                                        {                                                                                        
-                                            //We need to update here as the DNS service may rename the dns name due to duplicates. We need that new name to deregister properly.
-                                            Marshal.StructureToPtr(i, q.RegisterRequest.pServiceInstance, true);
-                                        }
+                                        //We need to update here as the DNS service may rename the dns name due to duplicates. We need that new name to deregister properly.
+                                        UpdateServiceInstance(q.RegisterRequest.pServiceInstance, instance);
                                     }
                                     if (q.Status ==  OMTDiscoveryEntryStatus.PendingDeRegisterAfterRegister)
                                     {
