@@ -192,6 +192,8 @@ namespace libomtnet
 
         internal OMTDiscoveryEntry UpdateDiscoveredEntry(string fullName, int port, IPAddress[] addresses)
         {
+            OMTAddress newAddress = null;
+            OMTDiscoveryEntry returnEntry = null;
             lock (lockSync)
             {
                 OMTDiscoveryEntry entry = GetEntry(fullName);
@@ -213,7 +215,7 @@ namespace libomtnet
                                 }     
                             }
                         }
-                        return entry;
+                        returnEntry = entry;
                     }
                 } else
                 {
@@ -237,13 +239,18 @@ namespace libomtnet
                         }
                         if (newIp || newPort)
                         {
-                            OnNewAddress(entry.Address);
+                            newAddress = entry.Address;
                         }
                     }
-                    return entry;
+                    returnEntry = entry;
                 }
             }
-            return null;
+            //Notify receivers outside of lock to avoid reentrancy deadlocks
+            if (newAddress != null)
+            {
+                OnNewAddress(newAddress);
+            }
+            return returnEntry;
         }
 
         internal bool AddEntry(OMTDiscoveryEntry entry)

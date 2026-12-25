@@ -241,6 +241,15 @@ namespace libomtnet.win32
 
         [DllImport("dnsapi.dll")]
         public static extern void DnsFree(IntPtr pData, DNS_FREE_TYPE FreeType);
+
+        [DllImport("dnsapi.dll")]
+        public static extern IntPtr DnsServiceCopyInstance(IntPtr pInstance);
+
+        [DllImport("dnsapi.dll")]
+        public static extern IntPtr DnsServiceConstructInstance([MarshalAs(UnmanagedType.LPWStr)] string szServiceName, 
+            [MarshalAs(UnmanagedType.LPWStr)] string szHostName, IntPtr pIp4, IntPtr pIp6, 
+            ushort wPort, ushort pPriority, ushort wWeight, uint dwPropertiesCount, IntPtr keys, IntPtr values);
+
         [DllImport("dnsapi.dll")]
         public static extern void DnsServiceFreeInstance(IntPtr pInstance);
 

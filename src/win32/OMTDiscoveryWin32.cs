@@ -90,8 +90,7 @@ namespace libomtnet.win32
                 base.DisposeInternal();
                 if (RegisterRequest.pServiceInstance != IntPtr.Zero)
                 {
-                    Marshal.DestroyStructure(RegisterRequest.pServiceInstance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
-                    Marshal.FreeHGlobal(RegisterRequest.pServiceInstance);
+                    DnsApi.DnsServiceFreeInstance(RegisterRequest.pServiceInstance);
                     RegisterRequest.pServiceInstance = IntPtr.Zero;
                 }
                 CancelRegister(); //Run this after handle is freed, since it ends up calling OnComplete which in turn would call dispose again
@@ -229,8 +228,8 @@ namespace libomtnet.win32
             DnsApi.PDNS_SERVICE_REGISTER_REQUEST request = new DnsApi.PDNS_SERVICE_REGISTER_REQUEST();
             request.Version = DnsApi.DNS_QUERY_REQUEST_VERSION1;
             request.InterfaceIndex = 0;
-            request.pServiceInstance = Marshal.AllocHGlobal(Marshal.SizeOf(instance));
-            Marshal.StructureToPtr(instance, request.pServiceInstance, false);
+            request.pServiceInstance = DnsApi.DnsServiceConstructInstance(instance.pszInstanceName, instance.pszHostName,
+                instance.ip4Address, instance.ip6Address, instance.wPort, instance.wPriority, instance.wWeight, 0, IntPtr.Zero, IntPtr.Zero);
             request.pRegisterCompletionCallback = Marshal.GetFunctionPointerForDelegate(registerCallback);
             request.unicastEnabled = false;
             return request;
@@ -402,11 +401,11 @@ namespace libomtnet.win32
                                     } 
                                     if (instance != IntPtr.Zero)
                                     {
-                                        DnsApi.PDNS_SERVICE_INSTANCE i = (DnsApi.PDNS_SERVICE_INSTANCE)Marshal.PtrToStructure(instance, typeof(DnsApi.PDNS_SERVICE_INSTANCE));
                                         if (q.RegisterRequest.pServiceInstance != IntPtr.Zero)
-                                        {                                                                                        
+                                        {
                                             //We need to update here as the DNS service may rename the dns name due to duplicates. We need that new name to deregister properly.
-                                            Marshal.StructureToPtr(i, q.RegisterRequest.pServiceInstance, true);
+                                            DnsApi.DnsServiceFreeInstance(q.RegisterRequest.pServiceInstance);
+                                            q.RegisterRequest.pServiceInstance = DnsApi.DnsServiceCopyInstance(instance);
                                         }
                                     }
                                     if (q.Status ==  OMTDiscoveryEntryStatus.PendingDeRegisterAfterRegister)
